@@ -945,6 +945,26 @@ const llama_model_loader::llama_tensor_weight * llama_model_loader::get_weight(c
         return &pos->second;
     }
 
+    // older inkling2 loop GGUFs use different names for the message controllers
+    static const std::pair<const char *, const char *> aliases[] = {
+        { ".loop_q_ctrl_",   ".loop_attn_" },
+        { ".loop_k_ctrl_",   ".loop_k_" },
+        { ".loop_v_ctrl_",   ".loop_v_" },
+        { ".loop_ffn_ctrl_", ".loop_mlp_" },
+    };
+    const std::string key(name);
+    for (const auto & [from, to] : aliases) {
+        const size_t p = key.find(from);
+        if (p == std::string::npos) {
+            continue;
+        }
+        const std::string alt = key.substr(0, p) + to + key.substr(p + std::string(from).size());
+        auto it = weights_map.find(alt);
+        if (it != weights_map.end()) {
+            return &it->second;
+        }
+    }
+
     return nullptr;
 }
 

@@ -98,7 +98,12 @@ static bool volta_mma_available(const int cc) {
 }
 
 static bool turing_mma_available(const int cc) {
+#ifdef GGML_CUDA_TU116_DP4A
+    GGML_UNUSED(cc);
+    return false;
+#else
     return GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_TURING;
+#endif
 }
 
 static bool ampere_mma_available(const int cc) {

@@ -1733,6 +1733,7 @@ static void ggml_compute_forward_mul_mat_id_scale(
 static void ggml_compute_forward_mul_mat_id(
         const struct ggml_compute_params * params,
               struct ggml_tensor * dst) {
+    { static int dbg = 0; if (getenv("GGML_DBG_NTH") && dbg < 8) { dbg++; fprintf(stderr, "[dbg] mul_mat_id ith=%d nth=%d ne1=%lld\n", params->ith, params->nth, (long long) dst->ne[1]); } }
 
     const struct ggml_tensor * src0 = dst->src[0];
     const struct ggml_tensor * src1 = dst->src[1];
@@ -1930,6 +1931,32 @@ static void ggml_compute_forward_mul_mat_id(
 }
 
 /////////////////////////////////
+
+// --- per-op timing (diagnostics) ---
+static double     g_graph_total;
+static long long  g_graph_calls;
+static double     g_op_time [GGML_OP_COUNT];
+static long long  g_op_calls[GGML_OP_COUNT];
+static int        g_op_on = -1;
+static void g_op_dump(void) {
+    if (g_op_on <= 0) return;
+    fprintf(stderr, "\n[opt] op timings (thread 0 wall, includes barrier wait):\n");
+    double tot = 0;
+    for (int i = 0; i < GGML_OP_COUNT; i++) {
+        if (g_op_calls[i] > 0) {
+            fprintf(stderr, "[opt] %-24s %9.3f s  %8lld calls\n",
+                    ggml_op_name((enum ggml_op) i), g_op_time[i], g_op_calls[i]);
+            tot += g_op_time[i];
+        }
+    }
+    fprintf(stderr, "[opt] TOTAL timed %.3f s\n", tot);
+    fprintf(stderr, "[opt] GRAPH WALL %.3f s  %lld graphs\n", g_graph_total, g_graph_calls);
+}
+__attribute__((constructor)) static void g_op_init(void) {
+    const char * e = getenv("GGML_OP_TIME");
+    g_op_on = (e && atoi(e) != 0) ? 1 : 0;
+    if (g_op_on) atexit(g_op_dump);
+}
 
 static void ggml_compute_forward(struct ggml_compute_params * params, struct ggml_tensor * tensor) {
     GGML_ASSERT(params);
@@ -3329,6 +3356,9 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     GGML_PRINT_DEBUG("thread #%d compute-start cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
 #endif
 
+    struct timespec _gt0, _gt1;
+    const int _gtim = g_op_on > 0 && state->ith == 0;
+    if (_gtim) clock_gettime(CLOCK_MONOTONIC, &_gt0);
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -3341,6 +3371,9 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             continue;
         }
 
+        struct timespec _t0, _t1;
+        const int _timing = g_op_on > 0 && state->ith == 0;
+        if (_timing) clock_gettime(CLOCK_MONOTONIC, &_t0);
         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
         // Try fused ops, fall back to normal compute
         const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
@@ -3348,6 +3381,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             node_n += n_fused;
         } else {
             ggml_compute_forward(&params, node);
+        }
+        if (_timing) {
+            clock_gettime(CLOCK_MONOTONIC, &_t1);
+            g_op_time[node->op] += (_t1.tv_sec - _t0.tv_sec) + (_t1.tv_nsec - _t0.tv_nsec)*1e-9;
+            g_op_calls[node->op]++;
         }
 
         if (state->ith == 0 && cplan->abort_callback &&
@@ -3359,6 +3397,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (node_n + 1 < cgraph->n_nodes) {
             ggml_barrier(state->threadpool);
         }
+    }
+    if (_gtim) {
+        clock_gettime(CLOCK_MONOTONIC, &_gt1);
+        g_graph_total += (_gt1.tv_sec-_gt0.tv_sec) + (_gt1.tv_nsec-_gt0.tv_nsec)*1e-9;
+        g_graph_calls++;
     }
 
 #ifdef GGML_USE_OPENMP

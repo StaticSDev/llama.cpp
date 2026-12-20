@@ -2808,11 +2808,16 @@ void ggml_vec_dot_iq2_xxs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const 
 
     __m256 accumf = _mm256_setzero_ps();
     for (int i = 0; i < nb; ++i) {
+        if (i + 4 < nb) {
+            _mm_prefetch((const char *)&x[i + 4], _MM_HINT_T0);
+            _mm_prefetch((const char *)&y[i + 4], _MM_HINT_T0);
+        }
         const float d = GGML_CPU_FP16_TO_FP32(x[i].d) * y[i].d;
         const uint16_t * GGML_RESTRICT q2 = x[i].qs;
         const int8_t   * GGML_RESTRICT q8 = y[i].qs;
         __m256i sumi1 = _mm256_setzero_si256();
         __m256i sumi2 = _mm256_setzero_si256();
+#pragma GCC unroll 4
         for (int ib32 = 0; ib32 < QK_K/32; ib32 += 2) {
             const __m256i q8_1 = _mm256_loadu_si256((const __m256i *)q8); q8 += 32;
             const __m256i q8_2 = _mm256_loadu_si256((const __m256i *)q8); q8 += 32;
@@ -3407,12 +3412,17 @@ void ggml_vec_dot_iq3_xxs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const 
 
     __m256 accumf = _mm256_setzero_ps();
     for (int i = 0; i < nb; ++i) {
+        if (i + 4 < nb) {
+            _mm_prefetch((const char *)&x[i + 4], _MM_HINT_T0);
+            _mm_prefetch((const char *)&y[i + 4], _MM_HINT_T0);
+        }
         const float d = GGML_CPU_FP16_TO_FP32(x[i].d) * y[i].d;
         const uint8_t * GGML_RESTRICT q3 = x[i].qs;
         const uint8_t * GGML_RESTRICT gas = x[i].qs + QK_K/4;
         const int8_t  * GGML_RESTRICT q8 = y[i].qs;
         __m256i sumi1 = _mm256_setzero_si256();
         __m256i sumi2 = _mm256_setzero_si256();
+#pragma GCC unroll 4
         for (int ib32 = 0; ib32 < QK_K/32; ib32 += 2) {
             const __m256i q8_1 = _mm256_loadu_si256((const __m256i *)q8); q8 += 32;
             const __m256i q8_2 = _mm256_loadu_si256((const __m256i *)q8); q8 += 32;
@@ -3738,6 +3748,10 @@ void ggml_vec_dot_iq1_s_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const vo
     __m256 accum = _mm256_setzero_ps();
     float accum1 = 0;
     for (int i = 0; i < nb; ++i) {
+        if (i + 4 < nb) {
+            _mm_prefetch((const char *)&x[i + 4], _MM_HINT_T0);
+            _mm_prefetch((const char *)&y[i + 4], _MM_HINT_T0);
+        }
 
         const int8_t   * q8 = y[i].qs;
         const uint8_t  * qs = x[i].qs;
@@ -3746,7 +3760,7 @@ void ggml_vec_dot_iq1_s_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const vo
         __m256i sumi = _mm256_setzero_si256();
         int sumi1 = 0;
         for (int ib = 0; ib < QK_K/32; ib += 2) {
-#ifdef __BMI2__
+#if defined(__BMI2__) && !defined(__znver1__) && !defined(__znver2__)
             const uint64_t packed_idx1 = _pdep_u64(*(const uint32_t *)qs, 0x00ff00ff00ff00ffULL) | _pdep_u64(qh[ib], 0x700070007000700ULL);
             const uint64_t packed_idx2 = _pdep_u64(*(const uint32_t *)(qs + 4), 0x00ff00ff00ff00ffULL) | _pdep_u64(qh[ib + 1], 0x700070007000700ULL);
             const uint16_t *idx1 = (const uint16_t *)(&packed_idx1);
@@ -3866,6 +3880,10 @@ void ggml_vec_dot_iq1_m_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const vo
     __m256 accum1 = _mm256_setzero_ps();
     __m256 accum2 = _mm256_setzero_ps();
     for (int i = 0; i < nb; ++i) {
+        if (i + 4 < nb) {
+            _mm_prefetch((const char *)&x[i + 4], _MM_HINT_T0);
+            _mm_prefetch((const char *)&y[i + 4], _MM_HINT_T0);
+        }
 
         const int8_t   * q8 = y[i].qs;
         const uint8_t  * qs = x[i].qs;
@@ -3885,7 +3903,7 @@ void ggml_vec_dot_iq1_m_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const vo
         __m256i sumi1 = _mm256_setzero_si256();
         __m256i sumi2 = _mm256_setzero_si256();
         for (int ib = 0; ib < QK_K/32; ib += 2) {
-#ifdef __BMI2__
+#if defined(__BMI2__) && !defined(__znver1__) && !defined(__znver2__)
             const uint64_t packed_idx1 = _pdep_u64(*(const uint32_t *)qs, 0x00ff00ff00ff00ffULL)
                                        | _pdep_u64(*(const uint16_t*)(qh) & 0x7777, 0xf000f000f000f00ULL);
             const uint64_t packed_idx2 = _pdep_u64(*(const uint32_t *)(qs + 4), 0x00ff00ff00ff00ffULL)

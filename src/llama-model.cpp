@@ -441,6 +441,10 @@ llama_model * llama_model_create(llama_model_loader & ml, const llama_model_para
         throw std::runtime_error("unknown model architecture: '" + ml.get_arch_name() + "'");
     }
 
+    if (arch == LLM_ARCH_INKLING2 && (ml.get_tensor_meta("blk.6.loop_attn_down.weight") || ml.get_tensor_meta("blk.6.loop_q_ctrl_down.weight"))) {
+        arch = LLM_ARCH_INKLING2_LOOP;
+    }
+
     return llama_model_create(arch, params);
 }
 
